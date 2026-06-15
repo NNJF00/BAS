@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animación Balón Pixel Art</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="lienzo"></canvas>
+
+    <script>
+        const canvas = document.getElementById('lienzo');
+        const ctx = canvas.getContext('2d');
+
+        let width, height, centerX, centerY;
+        let particles = [];
+        
+        // Control de tiempos
+        let estado = 'volando';
+        let tiempoEstado = 0;
+        const TIEMPO_VOLANDO = 4000;  // Exactamente 4 segundos
+        const TIEMPO_FORMANDO = 5000; // 5 segundos para apreciarlo
+        let ultimoFrame = 0;
+
+        // --- MAGIA: CREAR EL DIBUJO EN UN LIENZO INVISIBLE ---
+        function generarObjetivos() {
+            const size = 200; // Tamaño base del dibujo interno (determina la resolución/cantidad de partículas)
+            const offCanvas = document.createElement('canvas');
+            const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+            offCanvas.width = size;
+            offCanvas.height = size;
+
+            const center = size / 2;
+            const radius = size * 0.45;
+
+            // 1. Dibujar el fondo naranja
+            offCtx.fillStyle = '#E55B13'; // Naranja clásico
+            offCtx.beginPath();
+            offCtx.arc(center, center, radius, 0, Math.PI * 2);
+            offCtx.fill();
+
+            // 2. Dibujar las líneas negras
+            offCtx.strokeStyle = '#111111'; // Casi negro
+            offCtx.lineWidth = size * 0.05;
+            offCtx.lineCap = 'round';
+
+            // Borde exterior
+            offCtx.beginPath();
+            offCtx.arc(center, center, radius, 0, Math.PI * 2);
+            offCtx.stroke();
+
+            // Línea vertical
+            offCtx.beginPath();
+            offCtx.moveTo(center, center - radius);
+            offCtx.lineTo(center, center + radius);
+            offCtx.stroke();
+
+            // Línea horizontal
+            offCtx.beginPath();
+            offCtx.moveTo(center - radius, center);
+            offCtx.lineTo(center + radius, center);
+            offCtx.stroke();
+
+            // Curva izquierda
+            offCtx.beginPath();
+            offCtx.arc(center - radius * 0.65, center, radius * 0.8, -Math.PI / 2.5, Math.PI / 2.5);
+            offCtx.stroke();
+
+            // Curva derecha
+            offCtx.beginPath();
+            offCtx.arc(center + radius * 0.65, center, radius * 0.8, Math.PI - Math.PI / 2.5, Math.PI + Math.PI / 2.5);
+            offCtx.stroke();
+
+            // 3. Escanear los píxeles del dibujo para crear las partículas
+            const imgData = offCtx.getImageData(0, 0, size, size).data;
+            const step = 3; // Analizar cada 3 píxeles para dar ese efecto "Pixel Art"
+            
+            particles = []; // Reiniciar arreglo
+
+            for (let y = 0; y < size; y += step) {
+                for (let x = 0; x < size; x += step) {
+                    const i = (y * size + x) * 4;
+                    const alfa = imgData[i + 3];
+                    
+                    // Si el píxel no es transparente
+                    if (alfa > 128) {
+                        const r = imgData[i];
+                        const g = imgData[i + 1];
+                        const b = imgData[i + 2];
+                        
+                        // Determinar si es línea negra o cuerpo naranja
+                        const esNegro = (r < 50 && g < 50 && b < 50);
+                        let color = esNegro ? '#222222' : '#FF6600';
+                        if (!esNegro && Math.random() > 0.7) color = '#FFA500'; // Darle textura al naranja
+
+                        particles.push(new Particula(x - center, y - center, color));
+                    }
+                }
+            }
+        }
+
+        function redimensionar() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            centerX = width / 2;
+            centerY = height / 2;
+        }
+
+        window.addEventListener('resize', redimensionar);
+        
+        class Particula {
+            constructor(targetX, targetY, color) {
+                // Posición inicial aleatoria
+                this.x = Math.random() * window.innerWidth;
+                this.y = Math.random() * window.innerHeight;
+                this.vx = (Math.random() - 0.5) * 10;
+                this.vy = (Math.random() - 0.5) * 10;
+                
+                // Efecto pixelado: usamos un tamaño fijo para que parezcan "cuadritos"
+                this.radio = window.innerWidth < 800 ? 2 : 3.5; 
+                
+                // Guardamos su coordenada original de la imagen
+                this.baseTargetX = targetX;
+                this.baseTargetY = targetY;
+                this.color = color;
+            }
+
+            actualizar() {
+                if (estado === 'formando') {
+                    // Calculamos la escala para que el balón ocupe buen tamaño en pantalla
+                    let escala = Math.min(width, height) * 0.0035;
+                    
+                    let destinoX = centerX + (this.baseTargetX * escala);
+                    let destinoY = centerY + (this.baseTargetY * escala);
+
+                    let dx = destinoX - this.x;
+                    let dy = destinoY - this.y;
+                    
+                    // Atracción fuerte y suave al mismo tiempo
+                    this.vx += dx * 0.005;
+                    this.vy += dy * 0.005;
+                    
+                    this.vx *= 0.82; 
+                    this.vy *= 0.82;
+                } else {
+                    // Vuelo libre y veloz
+                    this.vx += (Math.random() - 0.5) * 1.5;
+                    this.vy += (Math.random() - 0.5) * 1.5;
+
+                    let maxVel = 5;
+                    let velocidad = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                    if (velocidad > maxVel) {
+                        this.vx = (this.vx / velocidad) * maxVel;
+                        this.vy = (this.vy / velocidad) * maxVel;
+                    }
+
+                    if (this.x < 0 || this.x > width) this.vx *= -1;
+                    if (this.y < 0 || this.y > height) this.vy *= -1;
+                }
+
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            dibujar() {
+                ctx.fillStyle = this.color;
+                // Dibujamos cuadrados (rect) en lugar de círculos (arc) para imitar tu imagen pixel art
+                ctx.fillRect(this.x - this.radio, this.y - this.radio, this.radio * 2, this.radio * 2);
+            }
+        }
+
+        // Inicialización
+        redimensionar();
+        generarObjetivos();
+
+        // Bucle de animación con control de tiempo real
+        function animar(timestamp) {
+            if (!ultimoFrame) ultimoFrame = timestamp;
+            let delta = timestamp - ultimoFrame;
+            ultimoFrame = timestamp;
+            tiempoEstado += delta;
+
+            // Manejo de los estados exactos (4s volando, 5s formando)
+            if (estado === 'volando' && tiempoEstado >= TIEMPO_VOLANDO) {
+                estado = 'formando';
+                tiempoEstado = 0;
+            } else if (estado === 'formando' && tiempoEstado >= TIEMPO_FORMANDO) {
+                estado = 'volando';
+                tiempoEstado = 0;
+                
+                // Explosión al romperse el balón
+                particles.forEach(p => {
+                    p.vx = (Math.random() - 0.5) * 40;
+                    p.vy = (Math.random() - 0.5) * 40;
+                });
+            }
+
+            // Rastro de movimiento
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+            ctx.fillRect(0, 0, width, height);
+
+            particles.forEach(p => {
+                p.actualizar();
+                p.dibujar();
+            });
+
+            requestAnimationFrame(animar);
+        }
+
+        requestAnimationFrame(animar);
+    </script>
+</body>
+</html>
